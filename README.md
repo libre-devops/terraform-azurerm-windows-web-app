@@ -108,6 +108,25 @@ Insights role; list them in the provider's `resource_providers_to_register`, as 
 Slots are a deliberate non-goal for now (`azurerm_windows_web_app_slot` is its own resource and
 can compose with this module's outputs).
 
+## Security scan exceptions
+
+This module is scanned with [Trivy](https://github.com/aquasecurity/trivy); HIGH and CRITICAL
+findings fail the build. Any waiver is a deliberate, reviewed decision, never a way to quiet a
+finding that should be fixed. Waivers live in [`.trivyignore.yaml`](./.trivyignore.yaml) (the
+machine-applied source of truth, passed to Trivy with `--ignorefile`) and are mirrored in the table
+below so the reason is auditable.
+
+| Trivy ID | Resource | Finding | Justification |
+|----------|----------|---------|---------------|
+| AVD-AZU-0003 | app | App Service authentication not enabled | App authentication (Easy Auth) is app-specific and cannot be a module default: plenty of web apps are intentionally public or authenticate in application code. The module exposes the full auth_settings and auth_settings_v2 trees so callers that want platform auth can enable it; leaving it off by default is a deliberate choice, not an oversight. |
+| AVD-AZU-0001 | app | Client certificates (mutual TLS) not required | Client certificate (mutual TLS) enforcement is app-specific: it breaks ordinary browser and API clients, so it cannot be a sensible default. The module exposes client_certificate_enabled/mode for apps that need it. |
+| AVD-AZU-0005 | app | HTTP/2 not enabled | HTTP/2 is a per-app performance choice, not a security control, and defaulting it on can surprise clients. The module exposes site_config.http2_enabled for callers that want it. |
+
+To add an exception: add an entry to `.trivyignore.yaml` (`id`, optional `paths` to scope it, and a
+`statement` recording why), then add a matching row here. Where the finding is out of this module's
+scope, point the justification at the Libre DevOps module that does address it (for example the
+private-endpoint module). Both the file and this table are reviewed in the pull request.
+
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
