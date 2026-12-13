@@ -7,6 +7,17 @@ provider "azurerm" {
     }
   }
 
+  # azurerm 5 registers no resource providers by default, so name the ones this example needs: the
+  # plan and web apps, the user-assigned identity and its role assignment, and the Application
+  # Insights component with its Log Analytics workspace.
+  resource_providers_to_register = [
+    "Microsoft.Authorization",
+    "Microsoft.Insights",
+    "Microsoft.ManagedIdentity",
+    "Microsoft.OperationalInsights",
+    "Microsoft.Web",
+  ]
+
   storage_use_azuread = true
   use_oidc            = true
 }

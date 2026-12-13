@@ -257,3 +257,64 @@ run "rejects_cors_wildcard_with_credentials" {
 
   expect_failures = [var.web_apps]
 }
+
+# azurerm 5 accepts only VS2022 for remote_debugging_version; the module names the replacement
+# before the provider's own error, and VS2022 still reaches the app.
+run "rejects_retired_remote_debugging_version" {
+  command = plan
+
+  variables {
+    web_apps = {
+      "app-bad-ldo-uks-tst-01" = {
+        site_config = {
+          application_stack        = { current_stack = "dotnet", dotnet_version = "v8.0" }
+          remote_debugging_enabled = true
+          remote_debugging_version = "VS2019"
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.web_apps]
+}
+
+run "remote_debugging_vs2022_reaches_app" {
+  command = plan
+
+  variables {
+    web_apps = {
+      "app-dbg-ldo-uks-tst-01" = {
+        site_config = {
+          application_stack        = { current_stack = "dotnet", dotnet_version = "v8.0" }
+          remote_debugging_enabled = true
+          remote_debugging_version = "VS2022"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_windows_web_app.this["app-dbg-ldo-uks-tst-01"].site_config[0].remote_debugging_version == "VS2022"
+    error_message = "remote_debugging_version VS2022 should reach the web app."
+  }
+}
+
+# azurerm 5 defaults virtual_network_image_pull_enabled to false rather than reading it back, so
+# an app that pulls images over the virtual network must say so; the input reaches the app.
+run "virtual_network_image_pull_reaches_app" {
+  command = plan
+
+  variables {
+    web_apps = {
+      "app-pull-ldo-uks-tst-01" = {
+        virtual_network_image_pull_enabled = true
+        site_config                        = { application_stack = { current_stack = "dotnet", dotnet_version = "v8.0" } }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_windows_web_app.this["app-pull-ldo-uks-tst-01"].virtual_network_image_pull_enabled == true
+    error_message = "virtual_network_image_pull_enabled should reach the web app."
+  }
+}

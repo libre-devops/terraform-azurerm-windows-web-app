@@ -30,7 +30,7 @@ it matters.
 ```hcl
 module "windows_web_app" {
   source  = "libre-devops/windows-web-app/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-dev-001"]
   location          = "uksouth"
@@ -77,6 +77,25 @@ That single entry gets a dedicated B1 plan, a user-assigned identity attached as
   backup, connection strings, sticky settings, storage mounts, IP restrictions with headers, and
   VNet integration.
 
+## Upgrading from 4.x
+
+Version 5 of this module requires azurerm `>= 5.0.0, < 6.0.0`. No input is renamed or removed.
+
+azurerm 5 dropped `VS2017` and `VS2019` from `remote_debugging_version`, leaving `VS2022`. The
+module now rejects the two old values with a message naming `VS2022`, ahead of the provider's own
+error.
+
+azurerm 5 also changed `virtual_network_image_pull_enabled`: in 4.x, leaving it unset kept whatever
+value the app had in Azure; in 5.x, unset means `false`. The module cannot restore the old
+behaviour, because there is no value that means "keep what Azure has", so its input still defaults
+to unset. Most apps are already `false` and see no change. An app with image pull over the virtual
+network turned on will show a plan to turn it off: set `virtual_network_image_pull_enabled = true`
+on that app to keep it.
+
+azurerm 5 registers no resource providers by default. The module's resources need `Microsoft.Web`
+and `Microsoft.ManagedIdentity`, plus `Microsoft.Authorization` when it grants the Application
+Insights role; list them in the provider's `resource_providers_to_register`, as the examples do.
+
 ## Examples
 
 - [`examples/minimal`](./examples/minimal) - the one-entry call above, a static site IIS serves,
@@ -93,15 +112,15 @@ can compose with this module's outputs).
 ## Requirements
 
 | Name | Version |
-|------|---------|
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
-| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 4.0.0, < 5.0.0 |
+| ---- | ------- |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.17.0, < 2.0.0 |
+| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | 4.80.0 |
+| ---- | ------- |
+| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | 5.16.0 |
 
 ## Modules
 
@@ -110,7 +129,7 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [azurerm_role_assignment.app_insights](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
 | [azurerm_service_plan.auto](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/service_plan) | resource |
 | [azurerm_service_plan.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/service_plan) | resource |
@@ -120,7 +139,7 @@ No modules.
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_location"></a> [location](#input\_location) | Azure region for all resources in this module. | `string` | n/a | yes |
 | <a name="input_resource_group_id"></a> [resource\_group\_id](#input\_resource\_group\_id) | Id of the resource group the apps live in; the module parses the name from it. | `string` | n/a | yes |
 | <a name="input_service_plans"></a> [service\_plans](#input\_service\_plans) | App service plans keyed by name, shareable by multiple apps via service\_plan\_key. sku\_name<br/>defaults to B1; anything the platform supports is accepted (S/P dedicated, and so on).<br/>app\_service\_environment\_id places the plan on an App Service Environment. Apps that<br/>reference no plan get their own dedicated B1 plan automatically. | <pre>map(object({<br/>    os_type                      = optional(string, "Windows")<br/>    sku_name                     = optional(string, "B1")<br/>    app_service_environment_id   = optional(string)<br/>    maximum_elastic_worker_count = optional(number)<br/>    per_site_scaling_enabled     = optional(bool)<br/>    worker_count                 = optional(number)<br/>    zone_balancing_enabled       = optional(bool)<br/>    tags                         = optional(map(string))<br/>  }))</pre> | `{}` | no |
@@ -130,7 +149,7 @@ No modules.
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_default_hostnames"></a> [default\_hostnames](#output\_default\_hostnames) | Map of app name to default hostname. |
 | <a name="output_identity_principal_ids"></a> [identity\_principal\_ids](#output\_identity\_principal\_ids) | Map of app name to { system\_assigned, user\_assigned } principal ids (nulls where an identity kind is absent). |
 | <a name="output_possible_outbound_ip_address_lists"></a> [possible\_outbound\_ip\_address\_lists](#output\_possible\_outbound\_ip\_address\_lists) | Map of app name to the possible outbound IP address list. |

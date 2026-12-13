@@ -461,4 +461,12 @@ variable "web_apps" {
     ])
     error_message = "CORS cannot combine support_credentials = true with a wildcard allowed origin (the service rejects it)."
   }
+
+  validation {
+    condition = alltrue([
+      for a in values(var.web_apps) :
+      !contains(["VS2017", "VS2019"], coalesce(try(a.site_config.remote_debugging_version, null), "-"))
+    ])
+    error_message = "site_config.remote_debugging_version no longer accepts VS2017 or VS2019 (azurerm 5): use VS2022."
+  }
 }

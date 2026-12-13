@@ -30,7 +30,7 @@ it matters.
 ```hcl
 module "windows_web_app" {
   source  = "libre-devops/windows-web-app/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-dev-001"]
   location          = "uksouth"
@@ -76,6 +76,25 @@ That single entry gets a dedicated B1 plan, a user-assigned identity attached as
   `auto_heal_setting` with all trigger shapes including the Windows `private_memory_kb` ceiling,
   backup, connection strings, sticky settings, storage mounts, IP restrictions with headers, and
   VNet integration.
+
+## Upgrading from 4.x
+
+Version 5 of this module requires azurerm `>= 5.0.0, < 6.0.0`. No input is renamed or removed.
+
+azurerm 5 dropped `VS2017` and `VS2019` from `remote_debugging_version`, leaving `VS2022`. The
+module now rejects the two old values with a message naming `VS2022`, ahead of the provider's own
+error.
+
+azurerm 5 also changed `virtual_network_image_pull_enabled`: in 4.x, leaving it unset kept whatever
+value the app had in Azure; in 5.x, unset means `false`. The module cannot restore the old
+behaviour, because there is no value that means "keep what Azure has", so its input still defaults
+to unset. Most apps are already `false` and see no change. An app with image pull over the virtual
+network turned on will show a plan to turn it off: set `virtual_network_image_pull_enabled = true`
+on that app to keep it.
+
+azurerm 5 registers no resource providers by default. The module's resources need `Microsoft.Web`
+and `Microsoft.ManagedIdentity`, plus `Microsoft.Authorization` when it grants the Application
+Insights role; list them in the provider's `resource_providers_to_register`, as the examples do.
 
 ## Examples
 
