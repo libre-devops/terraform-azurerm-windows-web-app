@@ -37,7 +37,7 @@ variable "tags" {
 variable "web_apps" {
   description = <<-DESC
     Windows web apps keyed by name. Fast to get going: an entry with just an application_stack
-    runtime gets a dedicated B1 plan and a user-assigned identity, with secure defaults the
+    runtime gets a dedicated B1 plan and both identity kinds, with secure defaults the
     provider does not give you (https_only on, FTP and WebDeploy basic auth off, ftps_state
     Disabled, minimum_tls_version floored at 1.2). Flexible when it matters: every default has an
     explicit override, and the full provider surface is here
@@ -47,10 +47,11 @@ variable "web_apps" {
     PLAN: exactly one of service_plan_key (a plan from service_plans), service_plan_id (bring
     your own), or neither (dedicated B1 plan created).
 
-    IDENTITY: the module creates a user-assigned identity per app by default
-    (create_user_assigned_identity), attached as "SystemAssigned, UserAssigned" so both kinds
-    are live. Pass identity to bring your own of any type, or set
-    create_user_assigned_identity = false with no identity block for an identity-less app.
+    IDENTITY: identity is the app's own identity: unset means SystemAssigned, { type = "None" }
+    means none, and UserAssigned or "SystemAssigned, UserAssigned" take identity_ids. The module
+    also creates a user-assigned identity per app by default (create_user_assigned_identity) and
+    adds it to the app's identities, so an app on the defaults has "SystemAssigned, UserAssigned".
+    An identity-less app sets identity = { type = "None" } and create_user_assigned_identity = false.
 
     DEPLOY: zip_deploy_file relies on the basic-auth publishing profile this module disables by
     default, so using it requires webdeploy_publish_basic_authentication_enabled = true plus
@@ -68,6 +69,8 @@ variable "web_apps" {
 
     # Identity.
     create_user_assigned_identity = optional(bool, true)
+    # The app's own identity. Unset means SystemAssigned; type "None" means none. The module-created
+    # user-assigned identity (create_user_assigned_identity) is added on top.
     identity = optional(object({
       type         = string
       identity_ids = optional(list(string))
@@ -445,8 +448,20 @@ variable "web_apps" {
   }
 
   validation {
-    condition     = alltrue([for a in values(var.web_apps) : a.identity == null || !a.create_user_assigned_identity])
-    error_message = "Set create_user_assigned_identity = false when bringing your own identity block."
+    condition = alltrue([
+      for a in values(var.web_apps) :
+      a.identity == null || contains(["None", "SystemAssigned", "UserAssigned", "SystemAssigned, UserAssigned"], try(a.identity.type, ""))
+    ])
+    error_message = "identity.type must be None, SystemAssigned, UserAssigned or \"SystemAssigned, UserAssigned\" (leave identity unset for SystemAssigned)."
+  }
+
+  validation {
+    condition = alltrue([
+      for a in values(var.web_apps) : a.identity == null ? true : (
+        strcontains(try(a.identity.type, ""), "UserAssigned") ? length(coalesce(try(a.identity.identity_ids, null), [])) > 0 : length(coalesce(try(a.identity.identity_ids, null), [])) == 0
+      )
+    ])
+    error_message = "identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
   }
 
   validation {

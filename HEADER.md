@@ -14,9 +14,8 @@
 
 # Terraform Azure Windows Web App
 
-Terraform module for Azure Windows web apps on App Service plans (dedicated B/S/P, App Service
-Environments), in the Libre DevOps style: fast to get going, secure by default, flexible when
-it matters.
+Azure Windows web apps on App Service plans (dedicated B/S/P, App Service Environments) with secure
+defaults, managed identities, and the full provider surface.
 
 [![CI](https://github.com/libre-devops/terraform-azurerm-windows-web-app/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/terraform-azurerm-windows-web-app/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/libre-devops/terraform-azurerm-windows-web-app?sort=semver&label=release)](https://github.com/libre-devops/terraform-azurerm-windows-web-app/releases/latest)
@@ -44,28 +43,29 @@ module "windows_web_app" {
 }
 ```
 
-That single entry gets a dedicated B1 plan, a user-assigned identity attached as
-"SystemAssigned, UserAssigned", and secure defaults the provider does not give you:
-`https_only` on, FTP and WebDeploy basic auth OFF, `ftps_state` defaulted to `Disabled`, and a
-`minimum_tls_version` floor of 1.2. Every default has an explicit override.
+That single entry gets a dedicated B1 plan, a system-assigned identity plus a user-assigned
+identity the module creates (`"SystemAssigned, UserAssigned"`), and secure defaults the provider
+does not give you: `https_only` on, FTP and WebDeploy basic auth off, `ftps_state` defaulted to
+`Disabled`, and a `minimum_tls_version` floor of 1.2. Every default has an explicit override.
 
 - **Plans as a map.** Multiple apps share a plan via `service_plan_key`, `service_plan_id`
   brings your own, `app_service_environment_id` places a plan on an ASE, and an app that
   references no plan gets its own B1 automatically.
-- **Identity in every shape.** The module-created UAI default (both kinds live), bring your
-  own of any type, or none at all; the identity powers App Insights AAD ingestion and
-  managed-identity container registry pulls.
-- **A deploy story with its eyes open.** Windows web apps always have a Kudu/SCM site, so both
-  `az webapp deployment source config-zip` and the Terraform-native `zip_deploy_file` work
-  (config-zip verified live here; `zip_deploy_file` verified on the linux sibling, same Kudu
-  path). `zip_deploy_file` relies on the basic-auth publishing profile this module disables by
-  default, so opting in also needs `webdeploy_publish_basic_authentication_enabled = true` plus
-  `WEBSITE_RUN_FROM_PACKAGE` or `SCM_DO_BUILD_DURING_DEPLOYMENT` (a validation enforces the
-  pairing). Because that basic-auth surface is a credential you would rather not carry, the
-  honest default is the AAD push after apply, which this repo's staged CI does (apply, push the
-  static site with a fresh login, confirm the served page carries the example's marker, destroy;
-  a plain 200 is not proof, since an undeployed Windows web app already serves the platform's
-  default page).
+- **Identity.** `identity` is the app's own identity: unset means SystemAssigned,
+  `{ type = "None" }` means none, and `UserAssigned` or `"SystemAssigned, UserAssigned"` take
+  `identity_ids`. The module also creates a user-assigned identity per app
+  (`create_user_assigned_identity`, default `true`) and adds it to the app's identities; it is the
+  identity for App Insights Entra ID ingestion and managed identity container registry pulls. An
+  app with no identity at all sets `identity = { type = "None" }` and
+  `create_user_assigned_identity = false`.
+- **Deployment.** Windows web apps always have a Kudu (SCM) site, so both
+  `az webapp deployment source config-zip` and `zip_deploy_file` deploy a zipped app.
+  `zip_deploy_file` uses the basic-auth publishing profile this module disables by default, so it
+  also needs `webdeploy_publish_basic_authentication_enabled = true` plus
+  `WEBSITE_RUN_FROM_PACKAGE` or `SCM_DO_BUILD_DURING_DEPLOYMENT` in `app_settings` (a validation
+  enforces the pairing). Without basic auth, push the package with Entra ID after apply, as this
+  repo's CI does: apply, push the static site, check the served page carries the example's marker
+  (an app with nothing deployed already answers with the platform's default page), destroy.
 - **Application Insights, AAD-ingestion ready.** Pass the connection string and the AI id and
   the module wires the app setting, the AAD ingestion auth string, and the Monitoring Metrics
   Publisher grant (gated on a plan-known flag).
@@ -76,6 +76,28 @@ That single entry gets a dedicated B1 plan, a user-assigned identity attached as
   `auto_heal_setting` with all trigger shapes including the Windows `private_memory_kb` ceiling,
   backup, connection strings, sticky settings, storage mounts, IP restrictions with headers, and
   VNet integration.
+
+## Upgrading from 5.0.x to 5.1.0
+
+**System-assigned identity by default.** `identity` now follows the libre-devops standard: unset
+means SystemAssigned. An app with `create_user_assigned_identity = false` and no `identity` had no
+identity; it now gains a system-assigned identity in place on the next apply. To keep it without
+one, add this line to the app:
+
+```hcl
+identity = { type = "None" }
+```
+
+An app on the defaults (the module-created user-assigned identity, attached as
+`"SystemAssigned, UserAssigned"`) plans as it did on 5.0.x, and so does an app that sets `identity`
+with `create_user_assigned_identity = false`.
+
+`identity` no longer needs `create_user_assigned_identity = false`: the module-created identity is
+added to what `identity` gives, so `identity = { type = "None" }` or a `UserAssigned` identity with
+the default `create_user_assigned_identity = true` leaves the app with user-assigned identities
+only. The plan also checks `identity`: `type` must be `None`, `SystemAssigned`, `UserAssigned` or
+`"SystemAssigned, UserAssigned"`, and `identity_ids` is required for a `UserAssigned` type and not
+allowed for the others.
 
 ## Upgrading from 4.x
 

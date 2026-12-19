@@ -7,15 +7,17 @@ locals {
   # One user-assigned identity per app unless the caller opts out or brings their own.
   uai_apps = { for k, a in var.web_apps : k => a if a.create_user_assigned_identity }
 
-  # Null means no identity at all (create_user_assigned_identity false with no identity block);
-  # the resource's identity block is dynamic on this.
+  # The app's identity: system-assigned unless identity says otherwise, with the module-created
+  # user-assigned identity added when there is one. Null (identity = { type = "None" } and
+  # create_user_assigned_identity = false) means no identity block at all.
   identity_blocks = {
     for k, a in var.web_apps : k => (
-      a.identity != null ? a.identity :
       a.create_user_assigned_identity ? {
-        type         = "SystemAssigned, UserAssigned"
-        identity_ids = [azurerm_user_assigned_identity.this[k].id]
-      } : null
+        type         = a.identity == null || strcontains(try(a.identity.type, ""), "SystemAssigned") ? "SystemAssigned, UserAssigned" : "UserAssigned"
+        identity_ids = concat(coalesce(try(a.identity.identity_ids, null), []), [azurerm_user_assigned_identity.this[k].id])
+      } :
+      a.identity == null ? { type = "SystemAssigned", identity_ids = tolist(null) } :
+      a.identity.type == "None" ? null : a.identity
     )
   }
 

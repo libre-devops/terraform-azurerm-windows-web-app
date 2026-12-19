@@ -120,13 +120,14 @@ run "docker_stack" {
   }
 }
 
-# An identity-less app.
+# An identity-less app: identity None and no module-created identity.
 run "no_identity_at_all" {
   command = apply
 
   variables {
     web_apps = {
       "app-noid-ldo-uks-tst-01" = {
+        identity                      = { type = "None" }
         create_user_assigned_identity = false
         site_config                   = { application_stack = { current_stack = "dotnet", dotnet_version = "v8.0" } }
       }
@@ -223,21 +224,6 @@ run "rejects_two_plan_references" {
   expect_failures = [var.web_apps]
 }
 
-run "rejects_identity_with_create_uai" {
-  command = plan
-
-  variables {
-    web_apps = {
-      "app-bad-ldo-uks-tst-01" = {
-        identity    = { type = "SystemAssigned" }
-        site_config = { application_stack = { current_stack = "dotnet", dotnet_version = "v8.0" } }
-      }
-    }
-  }
-
-  expect_failures = [var.web_apps]
-}
-
 run "rejects_cors_wildcard_with_credentials" {
   command = plan
 
@@ -317,4 +303,93 @@ run "virtual_network_image_pull_reaches_app" {
     condition     = azurerm_windows_web_app.this["app-pull-ldo-uks-tst-01"].virtual_network_image_pull_enabled == true
     error_message = "virtual_network_image_pull_enabled should reach the web app."
   }
+}
+
+# Without the module-created identity, an unset identity still means SystemAssigned.
+run "system_assigned_without_module_identity" {
+  command = plan
+
+  variables {
+    web_apps = {
+      "app-sys-ldo-uks-tst-01" = {
+        create_user_assigned_identity = false
+        site_config                   = { application_stack = { current_stack = "dotnet", dotnet_version = "v8.0" } }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_windows_web_app.this["app-sys-ldo-uks-tst-01"].identity[0].type == "SystemAssigned"
+    error_message = "An unset identity should mean SystemAssigned."
+  }
+}
+
+# identity = { type = "None" } drops the system-assigned identity; the module-created one stays.
+run "identity_none_keeps_module_identity" {
+  command = apply
+
+  variables {
+    web_apps = {
+      "app-none-ldo-uks-tst-01" = {
+        identity    = { type = "None" }
+        site_config = { application_stack = { current_stack = "dotnet", dotnet_version = "v8.0" } }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_windows_web_app.this["app-none-ldo-uks-tst-01"].identity[0].type == "UserAssigned" && length(azurerm_windows_web_app.this["app-none-ldo-uks-tst-01"].identity[0].identity_ids) == 1
+    error_message = "identity None with the module-created identity should leave UserAssigned with that one id."
+  }
+}
+
+# A caller identity and the module-created identity combine.
+run "identity_combines_with_module_identity" {
+  command = apply
+
+  variables {
+    web_apps = {
+      "app-both-ldo-uks-tst-01" = {
+        identity    = { type = "UserAssigned", identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-caller"] }
+        site_config = { application_stack = { current_stack = "dotnet", dotnet_version = "v8.0" } }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_windows_web_app.this["app-both-ldo-uks-tst-01"].identity[0].type == "UserAssigned" && length(azurerm_windows_web_app.this["app-both-ldo-uks-tst-01"].identity[0].identity_ids) == 2
+    error_message = "The caller's user-assigned identity and the module-created one should both be attached."
+  }
+}
+
+# A UserAssigned identity without identity_ids is refused at plan time.
+run "rejects_user_assigned_identity_without_ids" {
+  command = plan
+
+  variables {
+    web_apps = {
+      "app-bad-ldo-uks-tst-01" = {
+        identity    = { type = "UserAssigned" }
+        site_config = { application_stack = { current_stack = "dotnet", dotnet_version = "v8.0" } }
+      }
+    }
+  }
+
+  expect_failures = [var.web_apps]
+}
+
+# identity_ids with a SystemAssigned identity is refused too.
+run "rejects_identity_ids_with_system_assigned" {
+  command = plan
+
+  variables {
+    web_apps = {
+      "app-bad-ldo-uks-tst-01" = {
+        identity    = { type = "SystemAssigned", identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-caller"] }
+        site_config = { application_stack = { current_stack = "dotnet", dotnet_version = "v8.0" } }
+      }
+    }
+  }
+
+  expect_failures = [var.web_apps]
 }
